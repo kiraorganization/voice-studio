@@ -137,6 +137,47 @@ async function concatWav(list) {
 }
 
 /* ---------- API ---------- */
+
+function pcmToWav(pcm, rate) {
+  rate = rate || 24000;
+  const ab = new ArrayBuffer(44 + pcm.length);
+  const dv = new DataView(ab);
+  const w = function (o, str) { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length, true); w(8, 'WAVE');
+  w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true); dv.setUint32(24, rate, true);
+  dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  w(36, 'data'); dv.setUint32(40, pcm.length, true);
+  new Uint8Array(ab, 44).set(pcm);
+  return new Uint8Array(ab);
+}
+
+async function synthClassic(text, voice, style) {
+  const mdl = 'gemini-2.5-flash-preview-tts';
+  const prompt = style ? ('Say ' + style + ': ' + text) : text;
+  const body = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+    }
+  };
+  const r = await fetch(API + '/models/' + mdl + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+    body: JSON.stringify(body)
+  });
+  const j = await r.json().catch(function () { return null; });
+  if (!r.ok) throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
+  const parts = j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
+  const p0 = parts && parts[0];
+  const inline = p0 && (p0.inlineData || p0.inline_data);
+  if (!inline || !inline.data) throw new ApiError('الرد رجع من غير صوت', 0, j);
+  const pcm = b64ToBytes(inline.data);
+  if (pcm[0] === 0x52 && pcm[1] === 0x49 && pcm[2] === 0x46 && pcm[3] === 0x46) return pcm;
+  return pcmToWav(pcm, 24000);
+}
+
 async function synth(text, voice, style) {
   const base = {
     model: model(),
@@ -163,9 +204,19 @@ async function synth(text, voice, style) {
     });
     j = await r.json().catch(() => null);
   }
-  if (!r.ok) throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
+  if (!r.ok) {
+    const msg = (j && j.error && j.error.message) || ('HTTP ' + r.status);
+    if (r.status === 404 || r.status === 501 || /model|not found|unsupported|not supported/i.test(msg)) {
+      console.warn('interactions failed, falling back to generateContent:', msg);
+      return await synthClassic(text, voice, style);
+    }
+    throw new ApiError(msg, r.status, j);
+  }
   const b64 = findAudioB64(j);
-  if (!b64) throw new ApiError('الرد رجع من غير صوت', 0, j);
+  if (!b64) {
+    console.warn('no audio in interactions response', j);
+    return await synthClassic(text, voice, style);
+  }
   return b64ToBytes(b64);
 }
 
