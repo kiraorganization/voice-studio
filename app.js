@@ -236,7 +236,11 @@ async function speak() {
       setStatus('#status', chunks.length > 1 ? 'جاري التحويل… (' + (i + 1) + '/' + chunks.length + ')' : 'جاري التحويل…', 'work');
       parts.push(await synth(chunks[i], voice, style));
     }
-    const blob = parts.length === 1 ? new Blob([parts[0]], { type: 'audio/wav' }) : await concatWav(parts);
+    let blob = parts.length === 1 ? new Blob([parts[0]], { type: 'audio/wav' }) : await concatWav(parts);
+    let removedMs = 0;
+    if ($('#trim') && $('#trim').checked) {
+      try { const tr = await trimSilence(blob); blob = tr.blob; removedMs = tr.removedMs; } catch (e) { console.warn('trim failed', e); }
+    }
     if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
     state.audioUrl = URL.createObjectURL(blob);
     const p = $('#player');
@@ -246,7 +250,7 @@ async function speak() {
     $('#player-meta').textContent = (blob.size / 1024 / 1024).toFixed(2) + ' ميجا · WAV';
     $('#player-card').classList.remove('hidden');
     p.play().catch(() => {});
-    setStatus('#status', 'تم. جاهز للسماع أو التنزيل.', 'ok');
+    setStatus('#status', 'تم. جاهز للسماع أو التنزيل.' + (removedMs > 400 ? ' (اتشال ' + (removedMs / 1000).toFixed(1) + ' ثانية صمت)' : ''), 'ok');
   } catch (e) {
     console.error(e);
     setStatus('#status', fmtErr(e), 'err');
@@ -276,7 +280,6 @@ async function createVoice() {
     const body = {
       store: true,
       voice: {
-        model: model(),
         type: 'replicated',
         display_name: name,
         replicated: {
@@ -301,7 +304,13 @@ async function createVoice() {
       });
       j = await r.json().catch(() => null);
     }
-    if (!r.ok) throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
+    if (!r.ok) {
+      const m = (j && j.error && j.error.message) || ('HTTP ' + r.status);
+      if (r.status === 403 && /quota tier|replication/i.test(m)) {
+        throw new ApiError('نسخ الصوت عند جوجل مش متاح على الطبقة المجانية. جوجل بتطلب تفعيل الفوترة (Paid Quota Tier 1) على مشروع المفتاح قبل ما تسمح بالنسخ. لو فعّلت الفوترة، جرّب تاني وهتلاقيه شغال. سعر النسخ نفسه بسيط جدًا (حوالي ربع سنت لكل ١٠ ثواني كلام).', 403, j);
+      }
+      throw new ApiError(m, r.status, j);
+    }
     const id = j.id || j.name || (j.voice && j.voice.id);
     if (!id) throw new ApiError('الصوت اتعمل بس مفيش معرف رجع', 0, j);
     const list = getCloned();
@@ -409,6 +418,76 @@ function blobDuration(blob) {
   });
 }
 
+
+/* ---------- silence trimming ---------- */
+async function trimSilence(blob, opt) {
+  opt = opt || {};
+  const targetGap = opt.gapMs || 180;
+  const minPause = opt.minPauseMs || 380;
+  const edgePad = opt.edgePadMs || 90;
+  const threshDb = opt.threshDb || -50;
+  const ab = await blob.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = await ctx.decodeAudioData(ab);
+  if (ctx.close) ctx.close();
+  const sr = buf.sampleRate;
+  const data = buf.getChannelData(0);
+  const frame = Math.max(1, Math.round(sr * 0.02));
+  const nF = Math.floor(data.length / frame);
+  if (!nF) return { blob: blob, removedMs: 0 };
+  const rms = new Float32Array(nF);
+  let peak = 0;
+  for (let f = 0; f < nF; f++) {
+    let acc = 0;
+    const o = f * frame;
+    for (let i = 0; i < frame; i++) { const v = data[o + i]; acc += v * v; }
+    const r = Math.sqrt(acc / frame);
+    rms[f] = r;
+    if (r > peak) peak = r;
+  }
+  if (peak < 0.002) return { blob: blob, removedMs: 0 };
+  const th = Math.max(peak * 0.02, Math.pow(10, threshDb / 20));
+  const segs = [];
+  let inSeg = false, st = 0;
+  for (let f = 0; f < nF; f++) {
+    const sp = rms[f] > th;
+    if (sp && !inSeg) { inSeg = true; st = f; }
+    else if (!sp && inSeg) { inSeg = false; segs.push([st, f]); }
+  }
+  if (inSeg) segs.push([st, nF]);
+  if (!segs.length) return { blob: blob, removedMs: 0 };
+  const merged = [];
+  for (let i = 0; i < segs.length; i++) {
+    const s0 = segs[i][0], e0 = segs[i][1];
+    const last = merged[merged.length - 1];
+    if (last && (s0 - last[1]) * 20 < minPause) last[1] = e0;
+    else merged.push([s0, e0]);
+  }
+  const half = Math.round((targetGap / 1000 * sr) / 2);
+  const pad = Math.round(edgePad / 1000 * sr);
+  const parts = [];
+  for (let i = 0; i < merged.length; i++) {
+    const first = i === 0, lastOne = i === merged.length - 1;
+    const s = Math.max(0, merged[i][0] * frame - (first ? pad : half));
+    const e = Math.min(data.length, merged[i][1] * frame + (lastOne ? pad : half));
+    if (e > s) parts.push([s, e]);
+  }
+  let total = 0;
+  for (let i = 0; i < parts.length; i++) total += parts[i][1] - parts[i][0];
+  if (total < sr * 0.25 || total > data.length) return { blob: blob, removedMs: 0 };
+  const outCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const out = outCtx.createBuffer(1, total, sr);
+  const dst = out.getChannelData(0);
+  let off = 0;
+  for (let i = 0; i < parts.length; i++) {
+    dst.set(data.subarray(parts[i][0], parts[i][1]), off);
+    off += parts[i][1] - parts[i][0];
+  }
+  if (outCtx.close) outCtx.close();
+  const removedMs = Math.round((data.length - total) / sr * 1000);
+  return { blob: new Blob([encodeWav(out)], { type: 'audio/wav' }), removedMs: removedMs };
+}
+
 /* ---------- UI ---------- */
 function go(view) {
   $$('.view').forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + view); });
@@ -512,6 +591,8 @@ document.addEventListener('DOMContentLoaded', function () {
   $('#btn-sample').onclick = function () { $('#txt').value = SAMPLE; $('#count').textContent = SAMPLE.length + ' حرف'; };
   $('#voice').onchange = updateVoiceDesc;
   $('#style').onchange = function () { localStorage.setItem(LS_STYLE, $('#style').value); };
+  $('#trim').checked = localStorage.getItem('vs_trim') !== '0';
+  $('#trim').onchange = function () { localStorage.setItem('vs_trim', $('#trim').checked ? '1' : '0'); };
   $('#btn-speak').onclick = speak;
   $('#btn-load-ar').onclick = loadArabicVoices;
 
