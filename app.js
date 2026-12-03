@@ -603,13 +603,26 @@ function sttModelId() { return localStorage.getItem(LS_STT) || 'onnx-community/w
 async function getStt() {
   const id = sttModelId();
   if (sttPipe && sttPipeId === id) return sttPipe;
-  const device = navigator.gpu ? 'webgpu' : 'wasm';
+  let device = 'wasm', dtype = 'q8';
+  if (navigator.gpu) {
+    try {
+      const ad = await navigator.gpu.requestAdapter();
+      if (ad) {
+        device = 'webgpu';
+        dtype = (ad.features && ad.features.has && ad.features.has('shader-f16')) ? 'fp16' : 'q8';
+      }
+    } catch (e) { device = 'wasm'; }
+  }
   const size = id.indexOf('small') >= 0 ? '~٢٠٠ ميجا' : '~٤٠ ميجا';
-  setStatus('#stt-status', 'بنزّل موديل التفريغ أول مرة (' + size + '). بعد كده بيتحفظ في المتصفح.', 'work');
+  setStatus('#stt-status', 'بنزّل موديل التفريغ أول مرة (' + size + ') على ' + (device === 'webgpu' ? 'كرت الرسومات' : 'المعالج') + '. بعد كده بيتحفظ في المتصفح.', 'work');
   const mod = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2');
   mod.env.allowLocalModels = false;
-  const dtype = device === 'webgpu' ? 'fp16' : 'q8';
-  sttPipe = await mod.pipeline('automatic-speech-recognition', id, { device: device, dtype: dtype });
+  try {
+    sttPipe = await mod.pipeline('automatic-speech-recognition', id, { device: device, dtype: dtype });
+  } catch (e) {
+    console.warn('webgpu pipeline failed, falling back to wasm', e);
+    sttPipe = await mod.pipeline('automatic-speech-recognition', id, { device: 'wasm', dtype: 'q8' });
+  }
   sttPipeId = id;
   return sttPipe;
 }
