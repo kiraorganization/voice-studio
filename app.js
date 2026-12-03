@@ -595,11 +595,119 @@ async function loadArabicVoices() {
   }
 }
 
+
+/* ---------- speech to text (in-browser Whisper) ---------- */
+const LS_STT = 'vs_stt_model';
+let sttPipe = null, sttPipeId = '', sttRec = null, sttChunks = [];
+function sttModelId() { return localStorage.getItem(LS_STT) || 'onnx-community/whisper-base'; }
+async function getStt() {
+  const id = sttModelId();
+  if (sttPipe && sttPipeId === id) return sttPipe;
+  const device = navigator.gpu ? 'webgpu' : 'wasm';
+  const size = id.indexOf('small') >= 0 ? '~٢٠٠ ميجا' : '~٤٠ ميجا';
+  setStatus('#stt-status', 'بنزّل موديل التفريغ أول مرة (' + size + '). بعد كده بيتحفظ في المتصفح.', 'work');
+  const mod = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2');
+  mod.env.allowLocalModels = false;
+  const dtype = device === 'webgpu' ? 'fp16' : 'q8';
+  sttPipe = await mod.pipeline('automatic-speech-recognition', id, { device: device, dtype: dtype });
+  sttPipeId = id;
+  return sttPipe;
+}
+async function blobTo16k(blob) {
+  const ab = await blob.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ sampleRate: 16000 });
+  const buf = await ctx.decodeAudioData(ab);
+  let data;
+  if (buf.numberOfChannels > 1) {
+    const a0 = buf.getChannelData(0), b0 = buf.getChannelData(1);
+    data = new Float32Array(a0.length);
+    for (let i = 0; i < a0.length; i++) data[i] = (a0[i] + b0[i]) / 2;
+  } else {
+    data = buf.getChannelData(0);
+  }
+  if (ctx.close) ctx.close();
+  return data;
+}
+async function transcribe(blob) {
+  try {
+    const data = await blobTo16k(blob);
+    if (data.length < 8000) throw new ApiError('التسجيل قصير جدًا، سجّل ٣ ثواني على الأقل.', 0, null);
+    const pipe = await getStt();
+    setStatus('#stt-status', 'بيفرّغ… (' + Math.round(data.length / 16000) + ' ثانية صوت)', 'work');
+    const t0 = performance.now();
+    const out = await pipe(data, { language: 'ar', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 });
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    let text = '';
+    if (out) {
+      if (typeof out.text === 'string') text = out.text;
+      else if (Array.isArray(out)) text = out.map(function (x) { return x && x.text ? x.text : ''; }).join(' ');
+    }
+    text = text.trim();
+    $('#stt-out').value = text;
+    if (text) setStatus('#stt-status', 'تم في ' + secs + ' ثانية.', 'ok');
+    else setStatus('#stt-status', 'مفيش كلام واضح في التسجيل.', 'err');
+  } catch (e) {
+    console.error(e);
+    setStatus('#stt-status', fmtErr(e), 'err');
+  }
+}
+async function sttToggleRec() {
+  const btn = $('#stt-rec');
+  if (sttRec && sttRec.state === 'recording') { sttRec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    sttChunks = [];
+    const mr = new MediaRecorder(stream);
+    sttRec = mr;
+    mr.ondataavailable = function (e) { if (e.data && e.data.size) sttChunks.push(e.data); };
+    mr.onstop = async function () {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      btn.textContent = 'سجّل';
+      btn.classList.add('primary');
+      const blob = new Blob(sttChunks, { type: sttChunks[0] ? sttChunks[0].type : 'audio/webm' });
+      if (blob.size < 1000) { setStatus('#stt-status', 'التسجيل فاضي.', 'err'); return; }
+      const a = $('#stt-player');
+      a.src = URL.createObjectURL(blob);
+      a.classList.remove('hidden');
+      await transcribe(blob);
+    };
+    mr.start();
+    btn.textContent = 'وقّف';
+    btn.classList.remove('primary');
+    setStatus('#stt-status', 'بيسجّل… اتكلم وبعدين اضغط وقّف.', 'work');
+  } catch (e) {
+    setStatus('#stt-status', 'مش قادر أوصل للميكروفون: ' + (e && e.message ? e.message : e), 'err');
+  }
+}
+
 /* ---------- wiring ---------- */
 document.addEventListener('DOMContentLoaded', function () {
   renderVoices(); renderStyles(); refreshKeyUI(); renderCloned();
   $$('.tab').forEach(function (t) { t.onclick = function () { go(t.getAttribute('data-view')); }; });
   $$('[data-goto]').forEach(function (b) { b.onclick = function () { go(b.getAttribute('data-goto')); }; });
+  $('#stt-rec').onclick = sttToggleRec;
+  $('#stt-file').onchange = function (e) {
+    const f = e.target.files[0];
+    if (!f) return;
+    const a = $('#stt-player');
+    a.src = URL.createObjectURL(f);
+    a.classList.remove('hidden');
+    transcribe(f);
+  };
+  $('#stt-copy').onclick = async function () {
+    const t = $('#stt-out').value.trim();
+    if (!t) return;
+    try { await navigator.clipboard.writeText(t); setStatus('#stt-status', 'اتنسخ ✓', 'ok'); }
+    catch (e) { $('#stt-out').select(); document.execCommand('copy'); setStatus('#stt-status', 'اتنسخ ✓', 'ok'); }
+  };
+  $('#stt-clear').onclick = function () { $('#stt-out').value = ''; setStatus('#stt-status', '', ''); };
+  $('#stt-model').value = sttModelId();
+  $('#stt-model').onchange = function () {
+    localStorage.setItem(LS_STT, $('#stt-model').value);
+    sttPipe = null; sttPipeId = '';
+    setStatus('#stt-status', 'الموديل اتغير. أول تفريغ هينزّل الموديل الجديد.', '');
+  };
   $('#btn-key-state').onclick = function () { go('setup'); };
   $('#txt').addEventListener('input', function () {
     $('#count').textContent = $('#txt').value.length + ' حرف';

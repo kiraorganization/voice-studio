@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -119,6 +119,36 @@
     </div>
   </section>
 
+  <section id="view-stt" class="view hidden">
+    <div class="card">
+      <h2 class="h2">تحويل كلام لنص</h2>
+      <p class="hint">بيشتغل جوّه متصفحك على جهازك، مفيش سيرفر ومفيش حد بياخد الصوت. أول مرة بس بينزّل موديل Whisper (حوالي ٤٠ ميجا للسريع أو ٢٠٠ ميجا للأدق) وبيتحفظ في المتصفح بعد كده.</p>
+      <div class="row gap8">
+        <button id="stt-rec" class="btn small primary" type="button">سجّل</button>
+        <label class="btn small" for="stt-file" style="cursor:pointer">ارفع ملف صوت</label>
+        <input id="stt-file" type="file" accept="audio/*" class="hidden">
+      </div>
+      <audio id="stt-player" class="hidden mt10" controls style="width:100%"></audio>
+      <div class="mt14">
+        <label class="h2" for="stt-model">الموديل</label>
+        <select id="stt-model" class="select mt10">
+          <option value="onnx-community/whisper-base">Whisper Base — سريع، ٤٠ ميجا</option>
+          <option value="onnx-community/whisper-small">Whisper Small — أدق، ٢٠٠ ميجا</option>
+        </select>
+      </div>
+      <textarea id="stt-out" class="input mt14" rows="6" placeholder="النص هيكتب هنا…" style="min-height:120px;direction:rtl"></textarea>
+      <div class="row gap8 mt10">
+        <button id="stt-copy" class="btn small" type="button">انسخ النص</button>
+        <button id="stt-clear" class="btn small ghost" type="button">امسح</button>
+      </div>
+      <p id="stt-status" class="status" role="status"></p>
+    </div>
+    <div class="card">
+      <h2 class="h2">الخصوصية</h2>
+      <p class="hint">الصوت بيتعالج على جهازك. أول تحميل للموديل بيجي من Hugging Face، وبعد كده بيشتغل من كاش المتصفح.</p>
+    </div>
+  </section>
+
   <section id="view-setup" class="view">
     <div class="card">
       <h2 class="h2">مفتاح Gemini</h2>
@@ -185,9 +215,10 @@
 <nav class="tabbar">
   <button class="tab active" data-view="tts" type="button"><span>🔊</span>تحويل</button>
   <button class="tab" data-view="clone" type="button"><span>🎙️</span>نسخ الصوت</button>
+  <button class="tab" data-view="stt" type="button"><span>📝</span>كلام لنص</button>
   <button class="tab" data-view="setup" type="button"><span>⚙️</span>الإعداد</button>
 </nav>
 
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
