@@ -1,4 +1,4 @@
-const CACHE = 'voice-studio-v5';
+const CACHE = 'voice-studio-v6';
 const ASSETS = ['./', './index.html', './app.js', './style.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   self.skipWaiting();

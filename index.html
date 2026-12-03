@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -133,6 +133,19 @@
     </div>
 
     <div class="card">
+      <h2 class="h2">مفتاح النسخ (اختياري)</h2>
+      <p class="hint">نسخ الصوت عند جوجل مش متاح على الطبقة المجانية، ومحتاج مشروع مفعّل فيه الفوترة. لو عندك مشروع كده، حط مفتاحه هنا: هيتستخدم للنسخ بس، والتوليد العادي هيفضل على المفتاح المجاني اللي فوق.</p>
+      <input id="clone-key-input" class="input ltr" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+      <div class="row gap8 mt10">
+        <button id="btn-save-clone-key" class="btn small primary" type="button">احفظ</button>
+        <button id="btn-test-clone-key" class="btn small" type="button">اختبر</button>
+        <button id="btn-del-clone-key" class="btn small ghost" type="button">امسح</button>
+      </div>
+      <p id="clone-key-status" class="status" role="status"></p>
+      <p class="hint">من غير مفتاح النسخ، التطبيق بيستخدم مفتاح التوليد، ولو المشروع مجاني هيقولك إن النسخ محتاج تفعيل الفوترة.</p>
+    </div>
+
+    <div class="card">
       <h2 class="h2">إزاي تجيب مفتاح مجاني</h2>
       <ol class="steps">
         <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> وسجّل دخول بحساب جوجل.</li>
@@ -175,6 +188,6 @@
   <button class="tab" data-view="setup" type="button"><span>⚙️</span>الإعداد</button>
 </nav>
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

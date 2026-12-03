@@ -1,11 +1,12 @@
 'use strict';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta';
-const LS_KEY = 'vs_key', LS_MODEL = 'vs_model', LS_CLONED = 'vs_cloned', LS_VOICE = 'vs_voice', LS_STYLE = 'vs_style';
+const LS_KEY = 'vs_key', LS_CLONE_KEY = 'vs_clone_key', LS_MODEL = 'vs_model', LS_CLONED = 'vs_cloned', LS_VOICE = 'vs_voice', LS_STYLE = 'vs_style';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const key = () => localStorage.getItem(LS_KEY) || '';
+const cloneKey = () => localStorage.getItem(LS_CLONE_KEY) || key();
 const model = () => localStorage.getItem(LS_MODEL) || 'gemini-3.8-flash-tts';
 
 const VOICES = [
@@ -271,7 +272,7 @@ async function createVoice() {
   const name = $('#clone-name').value.trim() || 'صوتي';
   if (!state.sourceBlob) return setStatus('#clone-status', 'سجّل عيّنة الصوت الأول.', 'err');
   if (!state.consentBlob) return setStatus('#clone-status', 'سجّل عبارة الموافقة.', 'err');
-  if (!key()) return go('setup');
+  if (!cloneKey()) return go('setup');
   const btn = $('#btn-clone');
   btn.disabled = true;
   try {
@@ -291,7 +292,7 @@ async function createVoice() {
     setStatus('#clone-status', 'جاري إنشاء الصوت…', 'work');
     let r = await fetch(API + '/voices', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cloneKey() },
       body: JSON.stringify(body)
     });
     let j = await r.json().catch(() => null);
@@ -299,7 +300,7 @@ async function createVoice() {
       delete body.voice.model;
       r = await fetch(API + '/voices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cloneKey() },
         body: JSON.stringify(body)
       });
       j = await r.json().catch(() => null);
@@ -307,7 +308,7 @@ async function createVoice() {
     if (!r.ok) {
       const m = (j && j.error && j.error.message) || ('HTTP ' + r.status);
       if (r.status === 403 && /quota tier|replication/i.test(m)) {
-        throw new ApiError('نسخ الصوت عند جوجل مش متاح على الطبقة المجانية. لازم تفعّل الفوترة (Paid Quota Tier 1) على مشروع المفتاح الأول، وبعدها النسخ بيشتغل. سعر الكلام بعد التفعيل بسيط: حوالي ربع سنت لكل ١٠ ثواني صوت.', 403, j);
+        throw new ApiError('نسخ الصوت عند جوجل مش متاح على الطبقة المجانية. لو عندك مشروع مفعّل فيه الفوترة، حط مفتاحه في الإعداد في خانة «مفتاح النسخ» وهيشتغل النسخ من غير ما تدفع على التوليد العادي. سعر الكلام بعد التفعيل بسيط: حوالي ربع سنت لكل ١٠ ثواني صوت.', 403, j);
       }
       throw new ApiError(m, r.status, j);
     }
@@ -357,7 +358,7 @@ function renderCloned() {
       const id = b.getAttribute('data-del');
       if (!confirm('تحذف الصوت ده من حسابك؟')) return;
       try {
-        await fetch(API + '/voices/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-goog-api-key': key() } });
+        await fetch(API + '/voices/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-goog-api-key': cloneKey() } });
       } catch (e) { /* ignore */ }
       localStorage.setItem(LS_CLONED, JSON.stringify(getCloned().filter(function (x) { return x.id !== id; })));
       renderCloned(); renderVoices();
@@ -560,13 +561,15 @@ function refreshKeyUI() {
   chip.classList.toggle('on', has);
   $('#nokey-banner').classList.toggle('hidden', has);
   $('#key-input').value = has ? '••••••••••••••••' : '';
+  const ck = $('#clone-key-input');
+  if (ck) ck.value = localStorage.getItem(LS_CLONE_KEY) ? '••••••••••••••••' : '';
 }
 async function loadArabicVoices() {
   if (!key()) return go('setup');
   const btn = $('#btn-load-ar');
   btn.disabled = true; btn.textContent = 'جاري التحميل…';
   try {
-    const r = await fetch(API + '/voices?page_size=100&language_code=ar-XA', { headers: { 'x-goog-api-key': key() } });
+    const r = await fetch(API + '/voices?page_size=100&language_code=ar-XA', { headers: { 'x-goog-api-key': cloneKey() } });
     const j = await r.json().catch(function () { return null; });
     if (!r.ok) throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
     const voices = (j && j.voices) || [];
@@ -627,6 +630,25 @@ document.addEventListener('DOMContentLoaded', function () {
   };
   $('#btn-del-key').onclick = function () {
     localStorage.removeItem(LS_KEY); refreshKeyUI(); setStatus('#key-status', 'اتمسح.', '');
+  };
+  $('#btn-save-clone-key').onclick = async function () {
+    const v = $('#clone-key-input').value.trim();
+    if (!v || /^•+$/.test(v)) return setStatus('#clone-key-status', 'الصق مفتاح مشروع الفوترة.', 'err');
+    localStorage.setItem(LS_CLONE_KEY, v);
+    setStatus('#clone-key-status', 'اتحفظ. بجرّبه…', 'work');
+    try { await testKey(v); setStatus('#clone-key-status', 'المفتاح شغال ✓ — النسخ هيستخدمه.', 'ok'); }
+    catch (e) { setStatus('#clone-key-status', 'اتحفظ بس الاختبار فشل: ' + fmtErr(e), 'err'); }
+    refreshKeyUI();
+  };
+  $('#btn-test-clone-key').onclick = async function () {
+    const v = localStorage.getItem(LS_CLONE_KEY);
+    if (!v) return setStatus('#clone-key-status', 'مفيش مفتاح نسخ محفوظ.', 'err');
+    setStatus('#clone-key-status', 'بجرّب…', 'work');
+    try { await testKey(v); setStatus('#clone-key-status', 'المفتاح شغال ✓ — النسخ هيستخدمه.', 'ok'); }
+    catch (e) { setStatus('#clone-key-status', fmtErr(e), 'err'); }
+  };
+  $('#btn-del-clone-key').onclick = function () {
+    localStorage.removeItem(LS_CLONE_KEY); refreshKeyUI(); setStatus('#clone-key-status', 'اتمسح. النسخ هيرجع لمفتاح التوليد.', '');
   };
   $('#model').onchange = function () { localStorage.setItem(LS_MODEL, $('#model').value); };
   $('#model').value = model();
