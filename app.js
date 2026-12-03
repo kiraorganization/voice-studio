@@ -631,6 +631,11 @@ document.addEventListener('DOMContentLoaded', function () {
   if (h && document.getElementById('view-' + h)) go(h);
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (sessionStorage.getItem('vs_sw_swapped')) return;
+      sessionStorage.setItem('vs_sw_swapped', '1');
+      location.reload();
+    });
   }
 });
