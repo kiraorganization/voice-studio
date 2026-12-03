@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>استوديو الصوت</title>
+<meta name="description" content="تحويل النص إلى كلام طبيعي بالعربية والإنجليزية، مع نسخ الصوت.">
+<meta name="theme-color" content="#0b1020">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img src="icon-192.png" alt="" class="logo">
+    <div>
+      <h1>استوديو الصوت</h1>
+      <p class="sub">نص ← كلام طبيعي · عربي وإنجليزي · نسخ صوتك</p>
+    </div>
+  </div>
+  <button id="btn-key-state" class="chip" type="button">المفتاح غير مضاف</button>
+</header>
+
+<main>
+
+  <section id="view-tts" class="view active">
+    <div id="nokey-banner" class="banner hidden">
+      <div>
+        <strong>محتاج مفتاح مجاني مرة واحدة</strong>
+        <p>المفتاح بيتخزن على جهازك بس. الخطوات في تبويب «الإعداد».</p>
+      </div>
+      <button class="btn small" data-goto="setup" type="button">الإعداد</button>
+    </div>
+
+    <div class="card">
+      <label class="lbl" for="txt">النص</label>
+      <textarea id="txt" rows="6" placeholder="اكتب أو الصق النص هنا… (عربي أو إنجليزي أو أي لغة)"></textarea>
+      <div class="row between mt8">
+        <span id="count" class="hint">0 حرف</span>
+        <div class="row gap6">
+          <button id="btn-sample" class="linkbtn" type="button">نص تجربة</button>
+          <button id="btn-clear" class="linkbtn" type="button">مسح</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row between">
+        <label class="lbl" for="voice">الصوت</label>
+        <button id="btn-load-ar" class="linkbtn" type="button">أصوات عربية إضافية</button>
+      </div>
+      <select id="voice" class="select"></select>
+      <p id="voice-desc" class="hint mt6"></p>
+
+      <label class="lbl mt14" for="style">الأداء</label>
+      <select id="style" class="select"></select>
+    </div>
+
+    <button id="btn-speak" class="btn primary big" type="button">حوّل لكلام</button>
+    <p id="status" class="status" role="status"></p>
+
+    <div id="player-card" class="card player hidden">
+      <audio id="player" controls preload="metadata"></audio>
+      <div class="row between mt8">
+        <span id="player-meta" class="hint"></span>
+        <a id="btn-download" class="btn small" download="speech.wav" href="#">تنزيل WAV</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-clone" class="view">
+    <div class="card">
+      <h2 class="h2">نسخ الصوت</h2>
+      <p class="hint">سجّل صوتك مرتين: عيّنة كلام عادية ١٠–٣٠ ثانية، وتسجيل تاني بتقرأ فيه عبارة الموافقة بنفس الصوت ونفس الميكروفون. بعد كده تقدر تحوّل أي نص بصوتك.</p>
+    </div>
+
+    <div class="card">
+      <div class="stephead"><span class="num">1</span><strong>عيّنة الصوت</strong></div>
+      <p class="hint">اقرأ أي كلام طبيعي بهدوء، من غير موسيقى أو ضوضاء. ١٠ ثواني على الأقل.</p>
+      <div class="row gap8 mt8">
+        <button class="btn small" id="rec-source" type="button">● سجّل</button>
+        <label class="btn small ghost filebtn">ارفع ملف<input type="file" id="file-source" accept="audio/*"></label>
+      </div>
+      <p id="source-state" class="hint mt8">مافيش عيّنة لسه</p>
+      <audio id="source-audio" class="mini hidden" controls></audio>
+    </div>
+
+    <div class="card">
+      <div class="stephead"><span class="num">2</span><strong>تسجيل الموافقة</strong></div>
+      <p class="hint">اقرأ العبارة دي حرفيًا بنفس الصوت ونفس الميكروفون:</p>
+      <blockquote id="consent-text" class="consent">أنا مالك هذا الصوت وأوافق على أن تستخدم Google هذا الصوت لإنشاء نموذج صوتي اصطناعي.</blockquote>
+      <button class="linkbtn" id="btn-copy-consent" type="button">نسخ العبارة</button>
+      <div class="row gap8 mt8">
+        <button class="btn small" id="rec-consent" type="button">● سجّل</button>
+        <label class="btn small ghost filebtn">ارفع ملف<input type="file" id="file-consent" accept="audio/*"></label>
+      </div>
+      <p id="consent-state" class="hint mt8">مافيش تسجيل موافقة لسه</p>
+      <audio id="consent-audio" class="mini hidden" controls></audio>
+    </div>
+
+    <div class="card">
+      <div class="stephead"><span class="num">3</span><strong>أنشئ الصوت</strong></div>
+      <input id="clone-name" class="input" type="text" placeholder="اسم الصوت (مثلاً: صوتي)" maxlength="40">
+      <button id="btn-clone" class="btn primary big mt10" type="button">أنشئ نسخة من الصوت</button>
+      <p id="clone-status" class="status" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h2 class="h2">أصواتي المنسوخة</h2>
+      <div id="cloned-list" class="list"></div>
+    </div>
+  </section>
+
+  <section id="view-setup" class="view">
+    <div class="card">
+      <h2 class="h2">مفتاح Gemini</h2>
+      <p class="hint">الموقع بيستخدم Gemini TTS من جوجل. الطبقة المجانية مجانية بالكامل (مفيش كريدت ولا فلوس) — بس فيها حد لسرعة الطلبات. المفتاح بيتحفظ في متصفحك بس ومش بيتبعت لأي حد غير جوجل.</p>
+      <input id="key-input" class="input ltr" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+      <div class="row gap8 mt10">
+        <button id="btn-save-key" class="btn small primary" type="button">احفظ</button>
+        <button id="btn-test-key" class="btn small" type="button">اختبر المفتاح</button>
+        <button id="btn-del-key" class="btn small ghost" type="button">امسح</button>
+      </div>
+      <p id="key-status" class="status" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h2 class="h2">إزاي تجيب مفتاح مجاني</h2>
+      <ol class="steps">
+        <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> وسجّل دخول بحساب جوجل.</li>
+        <li>اضغط <b>Create API key</b> واختار أي مشروع (أو اعمل مشروع جديد).</li>
+        <li>انسخ المفتاح (بيبدأ بـ AIza) والصقه فوق واضغط «احفظ».</li>
+      </ol>
+      <p class="hint">المفتاح بيفضل في متصفحك على جهازك. لو مسحت بيانات الموقع هتحتاج تلصقه تاني.</p>
+    </div>
+
+    <div class="card">
+      <h2 class="h2">الموديل</h2>
+      <select id="model" class="select">
+        <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS — الأعلى جودة</option>
+        <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS — أسرع</option>
+      </select>
+      <p class="hint mt6">لو ظهر خطأ إن الموديل مش متاح لحسابك، جرّب التاني.</p>
+    </div>
+
+    <div class="card">
+      <h2 class="h2">حدود الاستخدام</h2>
+      <ul class="bullets">
+        <li>الاستخدام مجاني بالكامل — مفيش كريدت ولا اشتراك.</li>
+        <li>في حد لعدد الطلبات في الدقيقة واليوم على الطبقة المجانية، وبيظهرلك رسالة واضحة لو وصلت له.</li>
+        <li>النصوص الطويلة بتتقسم تلقائيًا وتتجمع في ملف واحد.</li>
+        <li>أصوات النسخ بتتحفظ في حساب جوجل بتاعك لمدة سنة من آخر استخدام (أو مفتاح مؤقت ٧ أيام).</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 class="h2">الخصوصية</h2>
+      <p class="hint">النص اللي بتحوّله وكمان تسجيلات صوتك بتتبعت لجوجل عشان تولّد الصوت. مفيش أي حاجة بتتخزن على سيرفرات الموقع — الموقع صفحة ثابتة، والبيانات كلها في متصفحك.</p>
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabbar">
+  <button class="tab active" data-view="tts" type="button"><span>🔊</span>تحويل</button>
+  <button class="tab" data-view="clone" type="button"><span>🎙️</span>نسخ الصوت</button>
+  <button class="tab" data-view="setup" type="button"><span>⚙️</span>الإعداد</button>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>

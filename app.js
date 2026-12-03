@@ -1,0 +1,504 @@
+'use strict';
+
+const API = 'https://generativelanguage.googleapis.com/v1beta';
+const LS_KEY = 'vs_key', LS_MODEL = 'vs_model', LS_CLONED = 'vs_cloned', LS_VOICE = 'vs_voice', LS_STYLE = 'vs_style';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const key = () => localStorage.getItem(LS_KEY) || '';
+const model = () => localStorage.getItem(LS_MODEL) || 'gemini-3.8-flash-tts';
+
+const VOICES = [
+  ['Zephyr', 'مشرق'], ['Puck', 'مرح'], ['Charon', 'إخباري'], ['Kore', 'رصين وواضح'],
+  ['Fenrir', 'متحمس'], ['Leda', 'شبابي'], ['Orus', 'رصين'], ['Aoede', 'خفيف'],
+  ['Callirrhoe', 'هادئ'], ['Autonoe', 'مشرق'], ['Enceladus', 'نفسي'], ['Iapetus', 'واضح'],
+  ['Umbriel', 'هادئ'], ['Algieba', 'ناعم'], ['Despina', 'ناعم'], ['Erinome', 'واضح'],
+  ['Algenib', 'أجش'], ['Rasalgethi', 'إخباري'], ['Laomedeia', 'مرح'], ['Achernar', 'ناعم'],
+  ['Alnilam', 'رصين'], ['Schedar', 'متوازن'], ['Gacrux', 'ناضج'], ['Pulcherrima', 'جسور'],
+  ['Achird', 'ودود'], ['Zubenelgenubi', 'عفوي'], ['Vindemiatrix', 'لطيف'],
+  ['Sadachbia', 'حيوي'], ['Sadaltager', 'واسع المعرفة'], ['Sulafat', 'دافئ']
+];
+
+const STYLES = [
+  ['', 'طبيعي (بدون تعديل)'],
+  ['cheerful and friendly', 'ودود ومرح'],
+  ['excited and energetic', 'متحمس'],
+  ['calm and relaxed', 'هادئ ومطمئن'],
+  ['sad and slow', 'حزين وهادئ'],
+  ['clear and professional news anchor', 'إخباري احترافي'],
+  ['warm storytelling', 'سرد قصصي دافئ'],
+  ['whispering', 'هامس'],
+  ['serious and authoritative', 'جاد ورسمي']
+];
+
+const SAMPLE = 'أهلًا بيك في استوديو الصوت. الموقع ده بيحوّل أي نص لكلام طبيعي بالعربية والإنجليزية، وتقدر كمان تعمل نسخة من صوتك وتحوّل بيها أي كلام. جرّب تكتب جملة وشوف النتيجة.';
+
+const state = { sourceBlob: null, consentBlob: null, rec: null, audioUrl: null };
+
+/* ---------- helpers ---------- */
+function setStatus(sel, msg, kind) {
+  const el = $(sel);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+function fmtErr(e) {
+  if (e && e.status === 429) return 'وصلت لحد الطلبات في الدقيقة (الطبقة المجانية). استنى شوية وجرّب تاني.';
+  if (e && (e.status === 400 || e.status === 403) && /api key|API_KEY/i.test(e.message || '')) return 'المفتاح مش صحيح. راجع المفتاح في الإعداد.';
+  return (e && e.message) || 'حصل خطأ غير متوقع.';
+}
+class ApiError extends Error {
+  constructor(message, status, raw) { super(message); this.status = status; this.raw = raw; }
+}
+function b64ToBytes(b64) {
+  const bin = atob(b64.replace(/^data:[^,]+,/, ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesToB64(bytes) {
+  let s = '';
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return btoa(s);
+}
+function findAudioB64(o, depth) {
+  depth = depth || 0;
+  if (!o || typeof o !== 'object' || depth > 8) return null;
+  if (typeof o.data === 'string' && o.data.length > 200) {
+    const t = (o.type || '') + ' ' + (o.mime_type || o.mimeType || '');
+    if (/audio/i.test(t) || o.data.startsWith('UklGR')) return o.data;
+  }
+  const keys = Object.keys(o);
+  for (let i = 0; i < keys.length; i++) {
+    const v = o[keys[i]];
+    if (v && typeof v === 'object') { const f = findAudioB64(v, depth + 1); if (f) return f; }
+  }
+  return null;
+}
+function splitText(text, max) {
+  const parts = [];
+  let cur = '';
+  const pieces = text.split(/(?<=[\.\!\?؟\n])\s+/);
+  for (const p of pieces) {
+    if ((cur + ' ' + p).trim().length > max && cur) { parts.push(cur.trim()); cur = p; }
+    else cur = (cur ? cur + ' ' + p : p);
+    while (cur.length > max * 1.6) { parts.push(cur.slice(0, max)); cur = cur.slice(max); }
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts.filter(Boolean);
+}
+
+/* ---------- audio ---------- */
+function encodeWav(buffer) {
+  const ch = buffer.numberOfChannels, sr = buffer.sampleRate, n = buffer.length;
+  const bytes = 44 + n * ch * 2;
+  const ab = new ArrayBuffer(bytes), dv = new DataView(ab);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); dv.setUint32(4, bytes - 8, true); w(8, 'WAVE');
+  w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  dv.setUint16(22, ch, true); dv.setUint32(24, sr, true);
+  dv.setUint32(28, sr * ch * 2, true); dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true);
+  w(36, 'data'); dv.setUint32(40, n * ch * 2, true);
+  let off = 44;
+  const chans = [];
+  for (let c = 0; c < ch; c++) chans.push(buffer.getChannelData(c));
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < ch; c++) {
+      let s = Math.max(-1, Math.min(1, chans[c][i]));
+      dv.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      off += 2;
+    }
+  }
+  return new Uint8Array(ab);
+}
+async function decodeTo24k(blob) {
+  const ab = await blob.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = await ctx.decodeAudioData(ab);
+  if (ctx.close) ctx.close();
+  const frames = Math.max(1, Math.ceil(buf.duration * 24000));
+  const off = new OfflineAudioContext(1, frames, 24000);
+  const src = off.createBufferSource();
+  src.buffer = buf; src.connect(off.destination); src.start();
+  const rendered = await off.startRendering();
+  return encodeWav(rendered);
+}
+async function concatWav(list) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const bufs = [];
+  for (const b of list) bufs.push(await ctx.decodeAudioData(b.buffer.slice(0)));
+  if (ctx.close) ctx.close();
+  const total = bufs.reduce((a, b) => a + b.length, 0);
+  const out = new (window.AudioContext || window.webkitAudioContext)().createBuffer(1, total, 24000);
+  let off = 0;
+  for (const b of bufs) { out.getChannelData(0).set(b.getChannelData(0), off); off += b.length; }
+  return new Blob([encodeWav(out)], { type: 'audio/wav' });
+}
+
+/* ---------- API ---------- */
+async function synth(text, voice, style) {
+  const base = {
+    model: model(),
+    response_format: { type: 'audio', mime_type: 'audio/wav' },
+    generation_config: { speech_config: [{ voice: voice }] }
+  };
+  const structured = Object.assign({}, base, {
+    input: [{ type: 'user_input', content: [style
+      ? { type: 'text', text: text, annotations: [{ type: 'speech_metadata', style: style }] }
+      : { type: 'text', text: text }] }]
+  });
+  let r = await fetch(API + '/interactions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+    body: JSON.stringify(structured)
+  });
+  let j = await r.json().catch(() => null);
+  if (!r.ok && j && j.error && /annotation|user_input|input|content/i.test(j.error.message || '')) {
+    const plain = Object.assign({}, base, { input: text });
+    r = await fetch(API + '/interactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+      body: JSON.stringify(plain)
+    });
+    j = await r.json().catch(() => null);
+  }
+  if (!r.ok) throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
+  const b64 = findAudioB64(j);
+  if (!b64) throw new ApiError('الرد رجع من غير صوت', 0, j);
+  return b64ToBytes(b64);
+}
+
+async function speak() {
+  const text = $('#txt').value.trim();
+  if (!text) return setStatus('#status', 'اكتب نص الأول.', 'err');
+  if (!key()) { $('#nokey-banner').classList.remove('hidden'); return go('setup'); }
+  const voice = $('#voice').value;
+  const style = $('#style').value;
+  const btn = $('#btn-speak');
+  btn.disabled = true;
+  $('#player-card').classList.add('hidden');
+  try {
+    const chunks = splitText(text, 1200);
+    const parts = [];
+    for (let i = 0; i < chunks.length; i++) {
+      setStatus('#status', chunks.length > 1 ? 'جاري التحويل… (' + (i + 1) + '/' + chunks.length + ')' : 'جاري التحويل…', 'work');
+      parts.push(await synth(chunks[i], voice, style));
+    }
+    const blob = parts.length === 1 ? new Blob([parts[0]], { type: 'audio/wav' }) : await concatWav(parts);
+    if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+    state.audioUrl = URL.createObjectURL(blob);
+    const p = $('#player');
+    p.src = state.audioUrl;
+    $('#btn-download').href = state.audioUrl;
+    $('#btn-download').download = 'speech-' + Date.now() + '.wav';
+    $('#player-meta').textContent = (blob.size / 1024 / 1024).toFixed(2) + ' ميجا · WAV';
+    $('#player-card').classList.remove('hidden');
+    p.play().catch(() => {});
+    setStatus('#status', 'تم. جاهز للسماع أو التنزيل.', 'ok');
+  } catch (e) {
+    console.error(e);
+    setStatus('#status', fmtErr(e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function testKey(k) {
+  const r = await fetch(API + '/voices?page_size=1', { headers: { 'x-goog-api-key': k } });
+  if (r.ok) return true;
+  const j = await r.json().catch(() => null);
+  throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
+}
+
+/* ---------- clone ---------- */
+async function createVoice() {
+  const name = $('#clone-name').value.trim() || 'صوتي';
+  if (!state.sourceBlob) return setStatus('#clone-status', 'سجّل عيّنة الصوت الأول.', 'err');
+  if (!state.consentBlob) return setStatus('#clone-status', 'سجّل عبارة الموافقة.', 'err');
+  if (!key()) return go('setup');
+  const btn = $('#btn-clone');
+  btn.disabled = true;
+  try {
+    setStatus('#clone-status', 'جاري تجهيز التسجيلات…', 'work');
+    const [s, c] = await Promise.all([decodeTo24k(state.sourceBlob), decodeTo24k(state.consentBlob)]);
+    const body = {
+      store: true,
+      voice: {
+        model: model(),
+        type: 'replicated',
+        display_name: name,
+        replicated: {
+          source_audio: { mime_type: 'audio/wav', data: bytesToB64(s) },
+          consent_audio: { mime_type: 'audio/wav', data: bytesToB64(c) }
+        }
+      }
+    };
+    setStatus('#clone-status', 'جاري إنشاء الصوت…', 'work');
+    let r = await fetch(API + '/voices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+      body: JSON.stringify(body)
+    });
+    let j = await r.json().catch(() => null);
+    if (!r.ok && j && j.error && /model/i.test(j.error.message || '')) {
+      delete body.voice.model;
+      r = await fetch(API + '/voices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+        body: JSON.stringify(body)
+      });
+      j = await r.json().catch(() => null);
+    }
+    if (!r.ok) throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
+    const id = j.id || j.name || (j.voice && j.voice.id);
+    if (!id) throw new ApiError('الصوت اتعمل بس مفيش معرف رجع', 0, j);
+    const list = getCloned();
+    list.push({ id: id, name: name, at: Date.now() });
+    localStorage.setItem(LS_CLONED, JSON.stringify(list));
+    renderCloned(); renderVoices();
+    $('#voice').value = id;
+    localStorage.setItem(LS_VOICE, id);
+    setStatus('#clone-status', 'تم إنشاء الصوت. تقدر تختاره من قائمة الأصوات في تبويب التحويل.', 'ok');
+  } catch (e) {
+    console.error(e);
+    setStatus('#clone-status', fmtErr(e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+function getCloned() {
+  try { return JSON.parse(localStorage.getItem(LS_CLONED) || '[]'); } catch (e) { return []; }
+}
+function renderCloned() {
+  const wrap = $('#cloned-list');
+  const list = getCloned();
+  wrap.innerHTML = '';
+  if (!list.length) { wrap.innerHTML = '<p class="hint">لسه مفيش أصوات منسوخة.</p>'; return; }
+  list.forEach(function (v) {
+    const row = document.createElement('div');
+    row.className = 'vrow';
+    row.innerHTML = '<div><div class="nm"></div><div class="id"></div></div>' +
+      '<div class="row gap6"><button class="btn small" data-use="' + v.id + '">استخدم</button>' +
+      '<button class="btn small ghost" data-del="' + v.id + '">حذف</button></div>';
+    row.querySelector('.nm').textContent = v.name;
+    row.querySelector('.id').textContent = v.id;
+    wrap.appendChild(row);
+  });
+  $$('[data-use]', wrap).forEach(function (b) {
+    b.onclick = function () {
+      $('#voice').value = b.getAttribute('data-use');
+      localStorage.setItem(LS_VOICE, b.getAttribute('data-use'));
+      go('tts');
+    };
+  });
+  $$('[data-del]', wrap).forEach(function (b) {
+    b.onclick = async function () {
+      const id = b.getAttribute('data-del');
+      if (!confirm('تحذف الصوت ده من حسابك؟')) return;
+      try {
+        await fetch(API + '/voices/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-goog-api-key': key() } });
+      } catch (e) { /* ignore */ }
+      localStorage.setItem(LS_CLONED, JSON.stringify(getCloned().filter(function (x) { return x.id !== id; })));
+      renderCloned(); renderVoices();
+    };
+  });
+}
+
+/* ---------- recording ---------- */
+async function startRec(target) {
+  if (state.rec) return;
+  const btn = $(target === 'source' ? '#rec-source' : '#rec-consent');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
+    const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    const parts = [];
+    const started = Date.now();
+    mr.ondataavailable = function (e) { if (e.data && e.data.size) parts.push(e.data); };
+    mr.onstop = function () {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      const blob = new Blob(parts, { type: parts[0] ? parts[0].type : 'audio/webm' });
+      setBlob(target, blob);
+      state.rec = null;
+      btn.classList.remove('rec');
+      btn.textContent = '● سجّل';
+      clearInterval(timer);
+    };
+    mr.start();
+    state.rec = { mr: mr, target: target };
+    btn.classList.add('rec');
+    const timer = setInterval(function () {
+      const s = Math.round((Date.now() - started) / 1000);
+      btn.textContent = '■ وقّف (' + s + 'ث)';
+    }, 300);
+    btn.textContent = '■ وقّف (0ث)';
+  } catch (e) {
+    setStatus(target === 'source' ? '#source-state' : '#consent-state', 'مش قادر أوصل للميكروفون. اسمح للموقع بالميكروفون.', 'err');
+  }
+}
+function stopRec() {
+  if (state.rec && state.rec.mr.state !== 'inactive') state.rec.mr.stop();
+}
+async function setBlob(target, blob) {
+  if (target === 'source') { state.sourceBlob = blob; $('#source-audio').src = URL.createObjectURL(blob); $('#source-audio').classList.remove('hidden'); }
+  else { state.consentBlob = blob; $('#consent-audio').src = URL.createObjectURL(blob); $('#consent-audio').classList.remove('hidden'); }
+  let dur = 0;
+  try { dur = await blobDuration(blob); } catch (e) {}
+  const txt = 'جاهز · ' + (dur ? Math.round(dur) + ' ثانية · ' : '') + (blob.size / 1024).toFixed(0) + ' كيلو';
+  setStatus(target === 'source' ? '#source-state' : '#consent-state', txt, 'ok');
+}
+function blobDuration(blob) {
+  return new Promise(function (res, rej) {
+    const a = document.createElement('audio');
+    a.preload = 'metadata';
+    a.onloadedmetadata = function () { res(a.duration); URL.revokeObjectURL(a.src); };
+    a.onerror = rej;
+    a.src = URL.createObjectURL(blob);
+  });
+}
+
+/* ---------- UI ---------- */
+function go(view) {
+  $$('.view').forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + view); });
+  $$('.tab').forEach(function (t) { t.classList.toggle('active', t.getAttribute('data-view') === view); });
+  try { history.replaceState(null, '', '#' + view); } catch (e) {}
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function renderVoices() {
+  const sel = $('#voice');
+  const prev = localStorage.getItem(LS_VOICE);
+  sel.innerHTML = '';
+  const g1 = document.createElement('optgroup');
+  g1.label = 'أصوات جاهزة';
+  VOICES.forEach(function (v) {
+    const o = document.createElement('option');
+    o.value = v[0]; o.textContent = v[0] + ' — ' + v[1];
+    g1.appendChild(o);
+  });
+  sel.appendChild(g1);
+  const cloned = getCloned();
+  if (cloned.length) {
+    const g2 = document.createElement('optgroup');
+    g2.label = 'أصواتي';
+    cloned.forEach(function (v) {
+      const o = document.createElement('option');
+      o.value = v.id; o.textContent = '🎙️ ' + v.name;
+      g2.appendChild(o);
+    });
+    sel.appendChild(g2);
+  }
+  sel.value = prev || 'Kore';
+  if (!sel.value) sel.value = 'Zephyr';
+  updateVoiceDesc();
+}
+function updateVoiceDesc() {
+  const v = $('#voice').value;
+  const found = VOICES.filter(function (x) { return x[0] === v; })[0];
+  const c = getCloned().filter(function (x) { return x.id === v; })[0];
+  $('#voice-desc').textContent = c ? 'صوت منسوخ: ' + c.name : (found ? 'شخصية الصوت: ' + found[1] : '');
+  localStorage.setItem(LS_VOICE, v);
+}
+function renderStyles() {
+  const sel = $('#style');
+  sel.innerHTML = '';
+  STYLES.forEach(function (s) {
+    const o = document.createElement('option');
+    o.value = s[0]; o.textContent = s[1];
+    sel.appendChild(o);
+  });
+  sel.value = localStorage.getItem(LS_STYLE) || '';
+}
+function refreshKeyUI() {
+  const has = !!key();
+  const chip = $('#btn-key-state');
+  chip.textContent = has ? 'المفتاح جاهز ✓' : 'المفتاح غير مضاف';
+  chip.classList.toggle('on', has);
+  $('#nokey-banner').classList.toggle('hidden', has);
+  $('#key-input').value = has ? '••••••••••••••••' : '';
+}
+async function loadArabicVoices() {
+  if (!key()) return go('setup');
+  const btn = $('#btn-load-ar');
+  btn.disabled = true; btn.textContent = 'جاري التحميل…';
+  try {
+    const r = await fetch(API + '/voices?page_size=100&language_code=ar-XA', { headers: { 'x-goog-api-key': key() } });
+    const j = await r.json().catch(function () { return null; });
+    if (!r.ok) throw new ApiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status, j);
+    const voices = (j && j.voices) || [];
+    const extra = voices.filter(function (v) { return (v.id || v.name) && !VOICES.some(function (x) { return x[0] === v.id; }); });
+    if (!extra.length) { btn.textContent = 'مفيش أصوات إضافية'; return; }
+    const sel = $('#voice');
+    let g = sel.querySelector('optgroup[label="مكتبة الأصوات العربية"]');
+    if (!g) { g = document.createElement('optgroup'); g.label = 'مكتبة الأصوات العربية'; sel.appendChild(g); }
+    g.innerHTML = '';
+    extra.slice(0, 60).forEach(function (v) {
+      const id = v.id || v.name;
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = (v.display_name || v.displayName || id) + (v.gender ? ' · ' + v.gender : '');
+      g.appendChild(o);
+    });
+    btn.textContent = 'تم (' + g.children.length + ')';
+  } catch (e) {
+    btn.textContent = 'فشل التحميل';
+    setStatus('#status', fmtErr(e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- wiring ---------- */
+document.addEventListener('DOMContentLoaded', function () {
+  renderVoices(); renderStyles(); refreshKeyUI(); renderCloned();
+  $$('.tab').forEach(function (t) { t.onclick = function () { go(t.getAttribute('data-view')); }; });
+  $$('[data-goto]').forEach(function (b) { b.onclick = function () { go(b.getAttribute('data-goto')); }; });
+  $('#btn-key-state').onclick = function () { go('setup'); };
+  $('#txt').addEventListener('input', function () {
+    $('#count').textContent = $('#txt').value.length + ' حرف';
+  });
+  $('#btn-clear').onclick = function () { $('#txt').value = ''; $('#count').textContent = '0 حرف'; };
+  $('#btn-sample').onclick = function () { $('#txt').value = SAMPLE; $('#count').textContent = SAMPLE.length + ' حرف'; };
+  $('#voice').onchange = updateVoiceDesc;
+  $('#style').onchange = function () { localStorage.setItem(LS_STYLE, $('#style').value); };
+  $('#btn-speak').onclick = speak;
+  $('#btn-load-ar').onclick = loadArabicVoices;
+
+  $('#btn-save-key').onclick = async function () {
+    const v = $('#key-input').value.trim();
+    if (!v || /^•+$/.test(v)) return setStatus('#key-status', 'الصق المفتاح الأول.', 'err');
+    localStorage.setItem(LS_KEY, v);
+    setStatus('#key-status', 'اتحفظ. بجرّبه…', 'work');
+    try { await testKey(v); setStatus('#key-status', 'المفتاح شغال ✓', 'ok'); }
+    catch (e) { setStatus('#key-status', 'اتحفظ بس الاختبار فشل: ' + fmtErr(e), 'err'); }
+    refreshKeyUI();
+  };
+  $('#btn-test-key').onclick = async function () {
+    if (!key()) return setStatus('#key-status', 'مفيش مفتاح محفوظ.', 'err');
+    setStatus('#key-status', 'بجرّب…', 'work');
+    try { await testKey(key()); setStatus('#key-status', 'المفتاح شغال ✓', 'ok'); }
+    catch (e) { setStatus('#key-status', fmtErr(e), 'err'); }
+  };
+  $('#btn-del-key').onclick = function () {
+    localStorage.removeItem(LS_KEY); refreshKeyUI(); setStatus('#key-status', 'اتمسح.', '');
+  };
+  $('#model').onchange = function () { localStorage.setItem(LS_MODEL, $('#model').value); };
+  $('#model').value = model();
+
+  $('#rec-source').onclick = function () { state.rec && state.rec.target === 'source' ? stopRec() : startRec('source'); };
+  $('#rec-consent').onclick = function () { state.rec && state.rec.target === 'consent' ? stopRec() : startRec('consent'); };
+  $('#file-source').onchange = function (e) { if (e.target.files[0]) setBlob('source', e.target.files[0]); };
+  $('#file-consent').onchange = function (e) { if (e.target.files[0]) setBlob('consent', e.target.files[0]); };
+  $('#btn-clone').onclick = createVoice;
+  $('#btn-copy-consent').onclick = function () {
+    const t = $('#consent-text').textContent;
+    navigator.clipboard.writeText(t).then(function () { setStatus('#consent-state', 'اتنسخت.', 'ok'); });
+  };
+
+  var h = (location.hash || '').replace('#', '');
+  if (h && document.getElementById('view-' + h)) go(h);
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+});
