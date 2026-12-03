@@ -307,7 +307,7 @@ async function createVoice() {
     if (!r.ok) {
       const m = (j && j.error && j.error.message) || ('HTTP ' + r.status);
       if (r.status === 403 && /quota tier|replication/i.test(m)) {
-        throw new ApiError('نسخ الصوت عند جوجل مش متاح على الطبقة المجانية. جوجل بتطلب تفعيل الفوترة (Paid Quota Tier 1) على مشروع المفتاح قبل ما تسمح بالنسخ. لو فعّلت الفوترة، جرّب تاني وهتلاقيه شغال. سعر النسخ نفسه بسيط جدًا (حوالي ربع سنت لكل ١٠ ثواني كلام).', 403, j);
+        throw new ApiError('نسخ الصوت عند جوجل مش متاح على الطبقة المجانية. لازم تفعّل الفوترة (Paid Quota Tier 1) على مشروع المفتاح الأول، وبعدها النسخ بيشتغل. سعر الكلام بعد التفعيل بسيط: حوالي ربع سنت لكل ١٠ ثواني صوت.', 403, j);
       }
       throw new ApiError(m, r.status, j);
     }
