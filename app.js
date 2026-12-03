@@ -420,6 +420,17 @@ function blobDuration(blob) {
 
 
 /* ---------- silence trimming ---------- */
+function wavRate(ab) {
+  try {
+    const dv = new DataView(ab);
+    if (dv.byteLength < 44) return 0;
+    const riff = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+    const wave = String.fromCharCode(dv.getUint8(8), dv.getUint8(9), dv.getUint8(10), dv.getUint8(11));
+    if (riff !== 'RIFF' || wave !== 'WAVE') return 0;
+    const sr = dv.getUint32(24, true);
+    return (sr >= 8000 && sr <= 96000) ? sr : 0;
+  } catch (e) { return 0; }
+}
 async function trimSilence(blob, opt) {
   opt = opt || {};
   const targetGap = opt.gapMs || 180;
@@ -427,7 +438,10 @@ async function trimSilence(blob, opt) {
   const edgePad = opt.edgePadMs || 90;
   const threshDb = opt.threshDb || -50;
   const ab = await blob.arrayBuffer();
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const nativeRate = wavRate(ab);
+  let ctx;
+  try { ctx = nativeRate ? new AC({ sampleRate: nativeRate }) : new AC(); } catch (e) { ctx = new AC(); }
   const buf = await ctx.decodeAudioData(ab);
   if (ctx.close) ctx.close();
   const sr = buf.sampleRate;
