@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
@@ -119,10 +119,11 @@
     </div>
   </section>
 
-  <section id="view-stt" class="view hidden">
+  <section id="view-stt" class="view">
     <div class="card">
       <h2 class="h2">تحويل كلام لنص</h2>
       <p class="hint">بيشتغل جوّه متصفحك على جهازك، مفيش سيرفر ومفيش حد بياخد الصوت. أول مرة بس بينزّل موديل Whisper (حوالي ٤٠ ميجا للسريع أو ٢٠٠ ميجا للأدق) وبيتحفظ في المتصفح بعد كده.</p>
+      <p id="stt-engine" class="hint"></p>
       <div class="row gap8">
         <button id="stt-rec" class="btn small primary" type="button">سجّل</button>
         <label class="btn small" for="stt-file" style="cursor:pointer">ارفع ملف صوت</label>
@@ -219,6 +220,6 @@
   <button class="tab" data-view="setup" type="button"><span>⚙️</span>الإعداد</button>
 </nav>
 
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

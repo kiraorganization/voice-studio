@@ -662,7 +662,11 @@ async function transcribe(blob) {
     else setStatus('#stt-status', 'مفيش كلام واضح في التسجيل.', 'err');
   } catch (e) {
     console.error(e);
-    setStatus('#stt-status', fmtErr(e), 'err');
+    var msg = fmtErr(e);
+    if (/import|fetch|network|Failed to/i.test(String(msg) + ' ' + String(e && e.message))) {
+      msg = 'مش قادر أنزّل موديل التفريغ. اتأكد من النت وجرّب تاني.';
+    }
+    setStatus('#stt-status', msg, 'err');
   }
 }
 async function sttToggleRec() {
@@ -716,6 +720,12 @@ document.addEventListener('DOMContentLoaded', function () {
   };
   $('#stt-clear').onclick = function () { $('#stt-out').value = ''; setStatus('#stt-status', '', ''); };
   $('#stt-model').value = sttModelId();
+  try {
+    var engEl = document.querySelector('#stt-engine');
+    if (engEl) {
+      engEl.textContent = (navigator.gpu ? 'المحرك: كرت الرسومات (WebGPU) — أسرع' : 'المحرك: المعالج (wasm) — أبطأ شوية بس شغال على كل الأجهزة');
+    }
+  } catch (e) {}
   $('#stt-model').onchange = function () {
     localStorage.setItem(LS_STT, $('#stt-model').value);
     sttPipe = null; sttPipeId = '';
