@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>استنساخ الصوت — استوديو الصوت (نسخة تجريبية)</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1020">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css?v=9">
+<style>
+  .trialbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(135deg,#0d2a3a,#12324a);border:1px solid #1d4a63;border-radius:var(--r);padding:10px 14px;margin:10px 0;font-size:12.5px;color:#bde8f5}
+  .trialbar a{color:#7dd3fc;text-decoration:none;font-weight:700}
+  .bar{height:10px;background:#0e1730;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:10px 0 6px}
+  .bar > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .25s ease}
+  .log{font-size:12px;color:var(--muted);white-space:pre-wrap;max-height:170px;overflow:auto;line-height:1.7}
+  .log b{color:var(--txt);font-weight:700}
+  .ok{color:var(--ok)}.warn{color:var(--warn)}.err{color:var(--err)}
+  .stephead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .stephead .num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#04102b;font-weight:800;font-size:12px}
+  .mini{width:100%;margin-top:8px}
+  .filebtn{position:relative;overflow:hidden}
+  .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+  .hidden{display:none !important}
+  .switchrow{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;cursor:pointer}
+  .switchrow input{margin-top:4px;width:18px;height:18px;accent-color:var(--accent)}
+  .switchrow em{display:block;font-style:normal;font-size:11.5px;color:var(--muted);margin-top:2px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#0e1730;border:1px solid var(--line);font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img src="icon-192.png" alt="" class="logo">
+    <div>
+      <h1>استنساخ الصوت</h1>
+      <p class="sub">حوّل أي نص لصوتك أو لصوت من مقطع ترفعه · VoxCPM2</p>
+    </div>
+  </div>
+  <button id="btn-token-state" class="chip" type="button">التوكن غير مضاف</button>
+</header>
+
+<main>
+
+  <div class="trialbar">
+    <span>نسخة تجريبية للتجربة قبل ما تتضاف للموقع الرسمي</span>
+    <a href="index.html">الموقع الأصلي ←</a>
+  </div>
+
+  <section class="view active">
+
+    <div class="card">
+      <div class="stephead"><span class="num">1</span><strong>مقطع الصوت المرجعي</strong></div>
+      <p class="hint">ارفع أو سجّل ١٠–١٥ ثانية كلام واضح، من غير موسيقى ولا ضوضاء. وبعدين اكتب تحت النص اللي بيتقال في المقطع <b>بالظبط</b> زي ما هو.</p>
+      <div class="row gap8 mt8" style="flex-wrap:wrap">
+        <label class="btn small ghost filebtn">ارفع ملف صوت<input type="file" id="ref-file" accept="audio/*"></label>
+        <button class="btn small" id="ref-rec" type="button">● سجّل من الميكروفون</button>
+        <button class="linkbtn hidden" id="ref-stop" type="button">إيقاف التسجيل</button>
+      </div>
+      <p id="ref-state" class="hint mt8">مافيش مقطع لسه</p>
+      <audio id="ref-audio" class="mini hidden" controls></audio>
+      <label class="lbl mt14" for="ref-text">نص المقطع المرجعي (بالحرف)</label>
+      <textarea id="ref-text" rows="3" placeholder="اكتب هنا الكلام اللي بيتقال في المقطع بالحرف…"></textarea>
+      <div class="row between mt8">
+        <span id="ref-count" class="hint">0 حرف</span>
+        <button id="ref-play" class="linkbtn hidden" type="button">تشغيل المقطع</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="stephead"><span class="num">2</span><strong>النص اللي عايز تسمعه بصوت المقطع</strong></div>
+      <textarea id="txt" rows="8" placeholder="اكتب أو الصق نص السرد هنا… الطويل بيتقسم تلقائيًا عند نهاية الجمل وبيتجمع في ملف واحد."></textarea>
+      <div class="row between mt8">
+        <span id="count" class="hint">0 حرف · 0 مقطع</span>
+        <button id="btn-sample" class="linkbtn" type="button">نص تجربة</button>
+      </div>
+      <label class="switchrow mt14" for="tashkeel">
+        <input type="checkbox" id="tashkeel">
+        <span>تشكيل تلقائي للنص قبل التوليد<em>بيحسّن النطق. بيستخدم مفتاح Gemini المحفوظ في الإعداد.</em></span>
+      </label>
+      <label class="switchrow mt10" for="trim-ref">
+        <input type="checkbox" id="trim-ref" checked>
+        <span>قصّ الصمت من أول وآخر المقطع المرجعي<em>بيشيل الفراغ اللي بيسبب وقفات غريبة في الصوت الناتج.</em></span>
+      </label>
+    </div>
+
+    <button id="btn-go" class="btn primary big" type="button">ولّد الصوت</button>
+    <button id="btn-cancel" class="btn small ghost hidden" type="button">إلغاء</button>
+    <p id="status" class="status" role="status"></p>
+
+    <div id="prog-card" class="card hidden">
+      <div class="row between"><span class="pill" id="prog-label">جاهز</span><span class="hint" id="prog-time"></span></div>
+      <div class="bar"><i id="prog-fill"></i></div>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div id="player-card" class="card player hidden">
+      <audio id="player" controls preload="metadata"></audio>
+      <div class="row between mt8">
+        <span id="player-meta" class="hint"></span>
+        <a id="btn-download" class="btn small" download="voice-clone.mp3" href="#">تنزيل MP3</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="h2">إعداد التوكن</h2>
+      <p class="hint">التوليد بيشتغل على سيرفرات VoxCPM2 المجانية على Hugging Face. التوكن بيزود حصتك ويقلل الانتظار، وبيتخزن على جهازك بس — مش بيتبعت لأي حد غير Hugging Face.</p>
+      <input id="token-input" class="input ltr" type="password" placeholder="hf_…" autocomplete="off" spellcheck="false">
+      <div class="row gap8 mt10" style="flex-wrap:wrap">
+        <button id="btn-save-token" class="btn small primary" type="button">احفظ</button>
+        <button id="btn-test-token" class="btn small" type="button">اختبر</button>
+        <button id="btn-del-token" class="btn small ghost" type="button">امسح</button>
+      </div>
+      <p id="token-status" class="status" role="status"></p>
+      <p class="hint mt10">إزاي تجيب توكن: افتح <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a> ← Create new token ← نوع Read ← انسخه والصقه هنا.</p>
+    </div>
+
+    <div class="card">
+      <h2 class="h2">إزاي بيشتغل</h2>
+      <ul class="bullets">
+        <li>الصوت بيتولد من موديل VoxCPM2 على Hugging Face بطريقة «Ultimate Cloning»: المقطع المرجعي + نصه، بمقدار تطابق 2.0.</li>
+        <li>النص الطويل بيتقسم لمقاطع (~٥٥٠ حرف) بتقف عند نهاية جملة كاملة، وبيتجمعوا في ملف واحد بوقفة ٠.٣ ثانية بينهم وبمستوى صوت موحّد.</li>
+        <li>السيرفرات مجانية ومشتركة، فممكن تستنى في الطابور. لو سيرفر مشغول، الصفحة بتحاول لوحدها على سيرفر تاني.</li>
+        <li>المقطع المرجعي ونصه بيتبعتوا لـ Hugging Face وقت التوليد بس. مفيش حاجة بتتخزن على سيرفرات الموقع.</li>
+      </ul>
+    </div>
+
+  </section>
+
+</main>
+
+<script src="lame.min.js"></script>
+<script src="clone-trial.js?v=1"></script>
+</body>
+</html>
