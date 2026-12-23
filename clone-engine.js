@@ -43,7 +43,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const fmt = (s) => {
   s = Math.max(0, Math.round(s));
   const m = Math.floor(s / 60);
-  return (m ? m + ':' : '') + String(s % 60).padStart(m ? 2 : 1, '0');
+  return m + ':' + String(s % 60).padStart(2, '0');
 };
 const token = () => (localStorage.getItem(LS_HF) || '').trim();
 function authH(t) {
@@ -521,7 +521,7 @@ async function run() {
     $('#prog-label').textContent = 'بجمّع الملف';
     setStatus('بجمّع المقاطع…');
     const res = await assemble(buffers);
-    log('التجميع تم — ' + fmt(res.pcm.length / res.sampleRate) + ' دقيقة، معايرة: ' + res.gains.join(', '));
+    log('التجميع تم — ' + fmt(res.pcm.length / res.sampleRate) + ' دقايق، معايرة: ' + res.gains.join(', '));
 
     const mp3 = encodeMp3(res.pcm, res.sampleRate, MP3_KBPS);
     const outBlob = mp3 || wav16(res.pcm, res.sampleRate);
