@@ -485,7 +485,7 @@ async function run() {
       log('تم التشكيل', 'ok');
     }
 
-    const chunks = chunkText(body);
+    let chunks = chunkText(body);
     log('النص اتقسم لـ ' + chunks.length + ' مقطع (أقصى ' + MAX_CHARS + ' حرف لكل مقطع)');
 
     setStatus('بجهّز المقطع المرجعي…');
@@ -515,6 +515,15 @@ async function run() {
       const buf = await decodeBlob(blob);
       if (buf.duration < 0.2) throw new Error('المقطع رجع فاضي');
       buffers.push(buf);
+      if (i === 0 && chunks.length > 1) {
+        const secPerChar = buf.duration / Math.max(1, chunks[0].length);
+        if (secPerChar * MAX_CHARS > 42) {
+          const newMax = Math.max(180, Math.floor(40 / secPerChar));
+          const rest = chunks.slice(1).join(' ');
+          chunks = [chunks[0]].concat(chunkText(rest, newMax));
+          log('الصوت أبطأ من المتوقع — باقي النص اتقسم لمقاطع أصغر (' + newMax + ' حرف) لتجنّب قطع الكلام', 'warn');
+        }
+      }
       $('#prog-fill').style.width = Math.round(((i + 1) / chunks.length) * 100) + '%';
     }
 
